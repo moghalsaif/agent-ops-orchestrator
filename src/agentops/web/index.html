@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Ops Orchestrator</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #16181d; --muted: #667085; --line: #e4e7ec;
+    --accent: #1f4fd1; --ok: #127a4a; --warn: #a15c00; --bad: #b42318; --hold: #6941c6;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--panel);
+           border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  header .meta { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+  header .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: 360px 1fr; gap: 16px; padding: 16px 20px; }
+  section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+                  padding: 14px 16px; margin-bottom: 16px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+       margin: 0 0 10px; font-weight: 600; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+  input, select, textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px;
+       font: inherit; background: #fff; }
+  textarea { min-height: 84px; resize: vertical; }
+  button { font: inherit; border: 1px solid var(--line); background: #fff; padding: 7px 12px;
+           border-radius: 7px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.ok { background: var(--ok); color: #fff; border-color: var(--ok); }
+  button.bad { background: var(--bad); color: #fff; border-color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .list { max-height: 320px; overflow: auto; margin: 0 -6px; }
+  .item { padding: 8px 6px; border-radius: 7px; cursor: pointer; display: flex; justify-content: space-between;
+          gap: 8px; align-items: center; }
+  .item:hover, .item.sel { background: #eef2fb; }
+  .item .id { font-family: var(--mono); font-size: 12px; }
+  .chip { font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid currentColor;
+          white-space: nowrap; font-weight: 600; }
+  .s-resolved { color: var(--ok); } .s-escalated { color: var(--warn); } .s-halted, .s-failed { color: var(--bad); }
+  .s-awaiting_approval { color: var(--hold); } .s-rejected { color: var(--muted); }
+  .s-running, .s-queued, .s-in_progress { color: var(--accent); }
+  .graph { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .node { font-family: var(--mono); font-size: 12px; padding: 5px 9px; border-radius: 6px;
+          border: 1px dashed var(--line); color: var(--muted); }
+  .node.done { border-style: solid; border-color: #b7c6ef; color: var(--ink); background: #f3f6fd; }
+  .node.cur { border-color: var(--hold); color: var(--hold); background: #f4f0fd; font-weight: 700; }
+  .node.blocked { border-color: var(--bad); color: var(--bad); }
+  .arrow { color: var(--line); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  td.mono, .mono { font-family: var(--mono); font-size: 12px; }
+  .tag { display: inline-block; font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 4px;
+         margin: 1px 2px 1px 0; background: #f2f4f7; }
+  .tag.deny, .tag.block, .tag.halt { background: #fde8e7; color: var(--bad); }
+  .tag.flag, .tag.quarantine, .tag.redact, .tag.override, .tag.fallback, .tag.coerce { background: #fff4e5; color: var(--warn); }
+  .tag.escalate { background: #fff4e5; color: var(--warn); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+  .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .kpi b { display: block; font-size: 20px; font-weight: 650; }
+  .kpi span { font-size: 11px; color: var(--muted); }
+  .bar { height: 8px; background: #c9d6f6; border-radius: 3px; min-width: 2px; }
+  .bar.llm { background: #b9a5ef; } .bar.tool { background: #9fd8bb; } .bar.guardrail { background: #f5c48b; }
+  .bar.case { background: #98a2b3; }
+  .approval { border: 1px solid #d9cdf8; background: #faf8ff; border-radius: 8px; padding: 12px; }
+  pre { white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .badge { font-size: 12px; font-family: var(--mono); }
+  .empty { color: var(--muted); padding: 12px 0; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } .grid2 { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(3, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Ops Orchestrator</h1>
+  <span class="meta" id="meta">loading...</span>
+  <span class="spacer"></span>
+  <span class="badge" id="auditBadge"></span>
+  <button id="ksBtn" class="bad">Engage kill switch</button>
+</header>
+<main>
+  <div>
+    <section class="panel">
+      <h2>New case</h2>
+      <label>Sample scenario</label>
+      <select id="sample"></select>
+      <div class="row">
+        <div style="flex:1"><label>Customer ID</label><input id="cust"></div>
+        <div style="flex:1"><label>Booking ref</label><input id="bref"></div>
+      </div>
+      <label>Customer message</label>
+      <textarea id="text"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="submit">Run case</button>
+        <span class="muted" id="simNote"></span>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Approval queue</h2>
+      <div id="approvals" class="list"></div>
+    </section>
+    <section class="panel">
+      <h2>Cases</h2>
+      <div id="cases" class="list"></div>
+    </section>
+  </div>
+  <div>
+    <section class="panel">
+      <h2>Run metrics</h2>
+      <div class="kpis" id="kpis"></div>
+    </section>
+    <section class="panel" id="detail">
+      <div class="empty">Select or run a case.</div>
+    </section>
+  </div>
+</main>
+<script>
+const GRAPH = ["guard_input","supervisor","intake","data_lookup","compliance","resolution",
+               "request_approval","human_approval","execute","finalize","escalate","halt"];
+let selected = null, samples = [], health = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const chip = (s) => `<span class="chip s-${esc(s)}">${esc((s||"").replace("_"," "))}</span>`;
+const pct = (v) => v == null ? "n/a" : Math.round(v*100) + "%";
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function loadHealth() {
+  health = await api("/api/health");
+  $("meta").textContent = `provider ${health.provider} / ${health.model} · policy ${health.policy_version} (${health.policy_sha256.slice(0,10)})`;
+  const ks = health.kill_switch.engaged;
+  $("ksBtn").textContent = ks ? "Release kill switch" : "Engage kill switch";
+  $("ksBtn").className = ks ? "ok" : "bad";
+}
+$("ksBtn").onclick = async () => {
+  const engaged = !(health && health.kill_switch.engaged);
+  await api("/api/kill-switch", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({engaged, reason: engaged ? "operator stop from UI" : "operator release from UI", actor: "ui-operator"})});
+  loadHealth();
+};
+
+async function loadSamples() {
+  samples = await api("/api/samples");
+  $("sample").innerHTML = samples.map((s, i) => `<option value="${i}">${esc(s.label)}</option>`).join("");
+  $("sample").onchange = fillSample; fillSample();
+}
+function fillSample() {
+  const s = samples[$("sample").value];
+  $("cust").value = s.customer_id || ""; $("bref").value = s.booking_ref || ""; $("text").value = s.text;
+  $("simNote").textContent = s.simulate ? "includes fault injection" : "";
+}
+$("submit").onclick = async () => {
+  const s = samples[$("sample").value];
+  const body = {text: $("text").value, customer_id: $("cust").value || null, booking_ref: $("bref").value || null};
+  if (s && s.simulate && s.text === $("text").value) body.simulate = s.simulate;
+  const r = await api("/api/cases", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  selected = r.case_id; refresh();
+};
+
+async function decide(caseId, decision) {
+  const approver = prompt(`${decision === "approve" ? "Approve" : "Reject"} as (approver id):`, "ops.lead");
+  if (!approver) return;
+  const reason = prompt("Reason (recorded in the audit log):", "") || "";
+  await api(`/api/cases/${caseId}/${decision}`, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({approver, reason})});
+  refresh();
+}
+
+async function loadLists() {
+  const [cases, approvals] = await Promise.all([api("/api/cases"), api("/api/approvals")]);
+  $("cases").innerHTML = cases.length ? cases.map(c => `
+    <div class="item ${c.case_id === selected ? "sel" : ""}" onclick="selected='${c.case_id}';refresh()">
+      <div><div class="id">${esc(c.case_id)}</div><div class="muted" style="font-size:12px">${esc(c.category || "-")} · ${c.steps} steps</div></div>
+      ${chip(c.status)}</div>`).join("") : `<div class="empty">No cases yet.</div>`;
+  $("approvals").innerHTML = approvals.length ? approvals.map(a => `
+    <div class="item" onclick="selected='${a.case_id}';refresh()">
+      <div><div class="id">${esc(a.case_id)}</div>
+      <div class="mono">${esc(a.action.type)} ${esc(JSON.stringify(a.action.args))}</div>
+      <div class="muted" style="font-size:12px">risk ${a.risk_score}</div></div>${chip("awaiting_approval")}</div>`).join("")
+    : `<div class="empty">Nothing waiting.</div>`;
+}
+
+async function loadMetrics() {
+  const [m, v] = await Promise.all([api("/api/metrics"), api("/api/audit/verify")]);
+  const k = [
+    ["Cases", m.cases_total], ["Steps / case", m.steps_per_case.mean ?? "n/a"],
+    ["p95 latency", m.invocation_latency_ms.p95 == null ? "n/a" : m.invocation_latency_ms.p95.toFixed(0) + " ms"],
+    ["Approval rate", pct(m.approval_rate)], ["Auto-resolution", pct(m.auto_resolution_rate)],
+    ["Escalation", pct(m.escalation_rate)]];
+  $("kpis").innerHTML = k.map(([l, x]) => `<div class="kpi"><b>${esc(x)}</b><span>${l}</span></div>`).join("");
+  $("auditBadge").innerHTML = v.ok ? `<span style="color:var(--ok)">audit chain verified · ${v.entries} entries</span>`
+    : `<span style="color:var(--bad)">AUDIT CHAIN BROKEN at #${v.first_bad_seq}</span>`;
+}
+
+function graphStrip(st, c) {
+  const visited = new Set((st.history || []).map(h => h.node));
+  const cur = (c.next || [])[0];
+  const blocked = new Set((st.guardrail_events || []).filter(g => ["block","deny","halt"].includes(g.decision)).map(g => g.node));
+  return GRAPH.map(n => `<span class="node ${visited.has(n) ? "done" : ""} ${n === cur ? "cur" : ""} ${blocked.has(n) ? "blocked" : ""}">${n}</span>`)
+    .join(`<span class="arrow">›</span>`);
+}
+
+function waterfall(spans) {
+  if (!spans.length) return `<div class="empty">No spans yet.</div>`;
+  const t0 = Math.min(...spans.map(s => s.start_ns));
+  const t1 = Math.max(...spans.map(s => s.start_ns + s.duration_ms * 1e6));
+  const span = Math.max(t1 - t0, 1);
+  return `<table><tr><th>Span</th><th style="width:45%">Timeline</th><th>ms</th><th>Attributes</th></tr>` +
+    spans.map(s => {
+      const kind = s.name.split(".")[0];
+      const left = ((s.start_ns - t0) / span * 100).toFixed(2), width = Math.max(s.duration_ms * 1e6 / span * 100, 0.4).toFixed(2);
+      const a = s.attributes || {};
+      const keys = ["graph.route","agent.name","gen_ai.request.model","gen_ai.usage.input_tokens","gen_ai.usage.output_tokens",
+                    "agentops.cost_usd","governance.permission","tool.attempts","guardrail.decision","guardrail.score","case.status"];
+      const attrs = keys.filter(k => a[k] !== undefined && a[k] !== "").map(k => `<span class="tag">${esc(k.split(".").pop())}=${esc(a[k])}</span>`).join("");
+      return `<tr><td class="mono" style="padding-left:${kind === "case" ? 6 : kind === "node" ? 14 : 26}px">${esc(s.name)}${s.status === "ERROR" ? ' <span style="color:var(--bad)">●</span>' : ""}</td>
+        <td><div style="position:relative;height:8px"><div class="bar ${kind}" style="position:absolute;left:${left}%;width:${width}%"></div></div></td>
+        <td class="mono">${s.duration_ms.toFixed(2)}</td><td>${attrs}</td></tr>`;
+    }).join("") + `</table>`;
+}
+
+async function loadDetail() {
+  if (!selected) return;
+  let c, spans, audit;
+  try {
+    [c, spans, audit] = await Promise.all([api(`/api/cases/${selected}`), api(`/api/cases/${selected}/trace`),
+      api(`/api/audit?case_id=${selected}`)]);
+  } catch (e) { return; }
+  const st = c.state || {};
+  const p = c.pending_approval;
+  const steps = (st.history || []).map(h => `<tr>
+      <td class="mono">${h.seq}</td><td class="mono">${esc(h.node)}</td><td>${esc(h.agent)}</td>
+      <td>${esc(h.summary)}</td>
+      <td>${(h.tool_calls || []).map(t => `<span class="tag">${esc(t)}</span>`).join("")}</td>
+      <td>${(h.guardrails || []).filter(g => !g.endsWith(":allow")).map(g => `<span class="tag ${esc(g.split(":")[1])}">${esc(g)}</span>`).join("")}</td>
+      <td class="mono">${h.duration_ms.toFixed(1)}</td></tr>`).join("");
+  const tools = (st.tool_calls || []).map(t => `<tr><td class="mono">${esc(t.node)}</td><td class="mono">${esc(t.agent)}</td>
+      <td class="mono">${esc(t.tool)}</td><td>${t.denied ? '<span class="tag deny">denied</span>' : t.ok ? '<span class="tag">ok</span>' : '<span class="tag block">error</span>'}
+      ${t.side_effect ? '<span class="tag">sandboxed side effect</span>' : ""}</td><td class="mono">${t.attempts}</td>
+      <td class="mono">${esc(t.error || "")}</td></tr>`).join("");
+  const guards = (st.guardrail_events || []).filter(g => g.decision !== "allow").map(g => `<tr>
+      <td class="mono">${esc(g.node)}</td><td class="mono">${esc(g.guardrail)}</td><td><span class="tag ${esc(g.decision)}">${esc(g.decision)}</span></td>
+      <td class="mono">${esc(JSON.stringify(Object.fromEntries(Object.entries(g).filter(([k]) => !["node","guardrail","decision","ts"].includes(k)))))}</td></tr>`).join("");
+  const auditRows = audit.entries.map(e => `<tr><td class="mono">${e.seq}</td><td class="mono">${esc(e.event)}</td>
+      <td class="mono">${esc(e.actor)}</td><td class="mono">${esc(e.hash.slice(0,12))}…</td></tr>`).join("");
+  $("detail").innerHTML = `
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <div><h2 style="margin:0">Case</h2><div class="mono" style="font-size:15px">${esc(c.case_id)}</div></div>
+      <div class="row">${st.category ? `<span class="tag">${esc(st.category)}</span>` : ""}${st.priority ? `<span class="tag">${esc(st.priority)}</span>` : ""}${chip(c.status)}</div>
+    </div>
+    <div class="muted" style="margin-bottom:8px">${esc((st.case || {}).text)}</div>
+    <div class="graph" style="margin:12px 0">${graphStrip(st, c)}</div>
+    <div class="muted mono" style="font-size:12px">steps ${st.steps || 0} · LLM calls ${st.llm_calls || 0} · tokens ${st.tokens || 0} · cost $${(st.cost_usd || 0).toFixed(4)}
+      ${st.escalation_reason ? ` · escalation: ${esc(st.escalation_reason)}` : ""}${st.halt_reason ? ` · halt: ${esc(st.halt_reason)}` : ""}</div>
+    ${p ? `<div class="approval" style="margin-top:12px">
+      <h2>Human approval required</h2>
+      <div class="mono">${esc(p.action.type)} ${esc(JSON.stringify(p.action.args))} · risk ${p.risk_score}</div>
+      <pre>${esc(p.customer_message)}</pre>
+      <div class="muted" style="font-size:12px">${esc((p.compliance || {}).explanation || "")}</div>
+      <div class="row" style="margin-top:8px"><button class="ok" onclick="decide('${c.case_id}','approve')">Approve</button>
+      <button class="bad" onclick="decide('${c.case_id}','reject')">Reject</button></div></div>` : ""}
+    ${st.customer_message && !p ? `<h2 style="margin-top:14px">Customer message</h2><pre>${esc(st.customer_message)}</pre>` : ""}
+    <h2 style="margin-top:16px">Steps</h2>
+    <table><tr><th>#</th><th>Node</th><th>Agent</th><th>Decision</th><th>Tools</th><th>Guardrails</th><th>ms</th></tr>${steps}</table>
+    <div class="grid2" style="margin-top:16px">
+      <div><h2>Tool calls</h2>${tools ? `<table><tr><th>Node</th><th>Agent</th><th>Tool</th><th>Result</th><th>Tries</th><th>Error</th></tr>${tools}</table>` : '<div class="empty">None.</div>'}</div>
+      <div><h2>Guardrail decisions</h2>${guards ? `<table><tr><th>Node</th><th>Guardrail</th><th>Decision</th><th>Detail</th></tr>${guards}</table>` : '<div class="empty">All checks passed.</div>'}</div>
+    </div>
+    <h2 style="margin-top:16px">Trace (OpenTelemetry spans)</h2>${waterfall(spans)}
+    <h2 style="margin-top:16px">Audit log (hash-chained)</h2>
+    <table><tr><th>Seq</th><th>Event</th><th>Actor</th><th>Hash</th></tr>${auditRows}</table>`;
+}
+
+async function refresh() {
+  try { await Promise.all([loadLists(), loadMetrics(), loadDetail()]); } catch (e) { console.error(e); }
+}
+loadHealth(); loadSamples(); refresh();
+setInterval(() => { refresh(); loadHealth(); }, 1500);
+</script>
+</body>
+</html>
