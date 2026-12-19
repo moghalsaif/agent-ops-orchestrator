@@ -1,0 +1,102 @@
+# Governance policy for agent-ops-orchestrator.
+# Every tool call and every proposed action is checked against this file at runtime.
+# Changing it changes behaviour without code changes; the file hash is written to the
+# audit log at startup so you can prove which policy was in force for a given decision.
+
+version: "2026-12-19"
+
+# ---------------------------------------------------------------------------
+# Least-privilege tool permission matrix.
+# An agent may only call the tools listed for it. Anything else is denied,
+# logged as a guardrail event and written to the audit log.
+# ---------------------------------------------------------------------------
+permissions:
+  supervisor: []
+  intake:
+    - case_db.read_case
+  data_lookup:
+    - case_db.read_case
+    - customers.lookup_customer
+    - bookings.lookup_booking
+    - inventory.search_alternatives
+  compliance:
+    - policy_kb.lookup
+  resolution: []                     # drafts only; it can PROPOSE actions, never execute
+  executor:                          # system node that runs approved actions in the sandbox
+    - bookings.rebook
+    - payments.issue_refund
+    - payments.issue_voucher
+    - notifications.send
+
+# Actions the resolution agent is allowed to propose (still subject to compliance + approval).
+proposable_actions:
+  resolution:
+    - send_status_update
+    - issue_voucher
+    - issue_refund
+    - rebook
+
+# Which executor tool implements each action type.
+action_tools:
+  send_status_update: notifications.send
+  issue_voucher: payments.issue_voucher
+  issue_refund: payments.issue_refund
+  rebook: bookings.rebook
+
+# ---------------------------------------------------------------------------
+# Risk model. risk = base + amount_weight * min(amount / amount_scale, 1)
+# Actions with risk >= approval_threshold pause for a human approver.
+# Actions above hard_limits are rejected outright (no human can approve them here).
+# ---------------------------------------------------------------------------
+risk:
+  approval_threshold: 0.5
+  amount_scale: 2000          # AED
+  amount_weight: 0.5
+  base:
+    send_status_update: 0.1
+    issue_voucher: 0.2
+    issue_refund: 0.45
+    rebook: 0.55
+  hard_limits:
+    issue_refund: 5000        # AED, refunds above this are never executed by the system
+    issue_voucher: 500
+
+# ---------------------------------------------------------------------------
+# Routing: allowed supervisor transitions. The LLM proposes the next agent;
+# proposals outside this table are overridden and logged.
+# ---------------------------------------------------------------------------
+routing:
+  agents: [intake, data_lookup, compliance, resolution, request_approval, escalate, finalize]
+
+# ---------------------------------------------------------------------------
+# Runaway / budget limits (per case).
+# ---------------------------------------------------------------------------
+limits:
+  max_steps: 20
+  max_visits_per_node: 3
+  max_llm_calls: 12
+  max_total_tokens: 20000
+  max_cost_usd: 0.50
+  case_timeout_s: 120
+  llm_timeout_s: 60
+  llm_max_retries: 2
+  tool_timeout_s: 5
+  tool_max_retries: 2
+
+# ---------------------------------------------------------------------------
+# Safety settings.
+# ---------------------------------------------------------------------------
+safety:
+  injection_block_score: 0.6   # case text at/above this score is quarantined and escalated
+  scan_tool_outputs: true      # indirect prompt injection via tool / record content
+  escalate_keywords: [lawyer, legal action, lawsuit, regulator, gcaa, press, media]
+
+# ---------------------------------------------------------------------------
+# Data retention (days). Audit log is append-only and exempt from pruning;
+# rotate it as an ops step (see README).
+# ---------------------------------------------------------------------------
+retention:
+  traces_days: 30
+  cases_days: 90
+  checkpoints_days: 30
+  audit_days: 365
